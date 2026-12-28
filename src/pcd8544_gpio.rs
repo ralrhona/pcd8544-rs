@@ -3,35 +3,43 @@ use embedded_hal::digital::OutputPin;
 
 use crate::{Instruction, Pcd8544Backend};
 
-pub struct Pcd8544Gpio<CLK, DIN, DC, CS> {
+pub struct Pcd8544Gpio<CLK, DIN, DC, CS, D> {
     clk: CLK,
     din: DIN,
     dc: DC,
     cs: CS,
+    delay: D,
 }
 
-impl<CLK, DIN, DC, CS> Pcd8544Gpio<CLK, DIN, DC, CS>
+impl<CLK, DIN, DC, CS, D> Pcd8544Gpio<CLK, DIN, DC, CS, D>
 where
     CLK: OutputPin,
     DIN: OutputPin,
     DC: OutputPin,
     CS: OutputPin,
+    D: DelayNs,
 {
-    pub fn new<T: OutputPin, R: DelayNs>(
+    pub fn new<T: OutputPin>(
         clk: CLK,
         din: DIN,
         dc: DC,
         cs: CS,
         rst: Option<&mut T>,
-        delay: &mut R,
-    ) -> Pcd8544Gpio<CLK, DIN, DC, CS> {
+        mut delay: D,
+    ) -> Self {
         if let Some(r) = rst {
             let _ = r.set_low();
-            delay.delay_ns(1);
+            delay.delay_ns(100);
             let _ = r.set_high();
         }
 
-        Pcd8544Gpio { clk, din, dc, cs }
+        Self {
+            clk,
+            din,
+            dc,
+            cs,
+            delay,
+        }
     }
 
     fn send(&mut self, byte: u8) {
@@ -42,32 +50,37 @@ where
                 let _ = self.din.set_low();
             }
 
-            let _ = self.clk.set_high();
-            let _ = self.clk.set_low();
+            self.delay.delay_ns(100);
+            _ = self.clk.set_high();
+            self.delay.delay_ns(100);
+            _ = self.clk.set_low();
         }
     }
 }
 
-impl<CLK, DIN, DC, CS> Pcd8544Backend for Pcd8544Gpio<CLK, DIN, DC, CS>
+impl<CLK, DIN, DC, CS, D> Pcd8544Backend for Pcd8544Gpio<CLK, DIN, DC, CS, D>
 where
     CLK: OutputPin,
     DIN: OutputPin,
     DC: OutputPin,
     CS: OutputPin,
+    D: DelayNs,
 {
     fn command(&mut self, cmd: Instruction) {
-        let _ = self.dc.set_low();
-        let _ = self.cs.set_low();
+        _ = self.dc.set_low();
+        _ = self.cs.set_low();
+        self.delay.delay_ns(100);
         self.send(cmd.into_byte());
-        let _ = self.cs.set_high();
+        _ = self.cs.set_high();
     }
 
     fn data(&mut self, data: &[u8]) {
-        let _ = self.dc.set_high();
-        let _ = self.cs.set_low();
+        _ = self.dc.set_high();
+        _ = self.cs.set_low();
+        self.delay.delay_ns(100);
         for byte in data {
             self.send(*byte);
         }
-        let _ = self.cs.set_high();
+        _ = self.cs.set_high();
     }
 }
