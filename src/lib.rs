@@ -116,10 +116,8 @@ impl<B: Pcd8544Backend> Pcd8544Driver<B> {
     pub fn clear(&mut self) {
         self.reset_cursor();
 
-        for mut b in self.buffer.data {
-            b = 0;
-            self.backend.data(&[b]);
-        }
+        self.buffer.data.fill(0);
+        self.backend.data(&self.buffer.data);
 
         self.reset_cursor();
     }
@@ -154,9 +152,8 @@ impl<B: Pcd8544Backend> Pcd8544Driver<B> {
 
         // we want to reset the screen without resetting the buffer
         self.reset_cursor();
-        for mut b in self.buffer.data {
-            b = 0;
-            self.backend.data(&[b]);
+        for _ in self.buffer.data {
+            self.backend.data(&[0]);
         }
         self.reset_cursor();
 
