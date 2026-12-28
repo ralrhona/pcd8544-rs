@@ -101,12 +101,13 @@ impl<B: Pcd8544Backend> Pcd8544Driver<B> {
     }
 
     /// Rotates the display 180 degrees, also calls `clear()`.
-    pub fn set_rotated(&mut self, flip: bool) {
-        self.rotate_180 = flip;
+    pub fn set_rotated(&mut self, rotate_180: bool) {
+        self.rotate_180 = rotate_180;
         self.clear();
     }
 
     pub fn init(&mut self) {
+        self.backend.command(Instruction::Nop);
         // chip active (PD=0); horizontal addressing mode (V = 0); use extended instruction set (H = 1)
         self.backend.command(Instruction::function_set(
             Addressing::Horizontal,
@@ -338,6 +339,15 @@ impl<B: Pcd8544Backend> Pcd8544Driver<B> {
     #[inline(always)]
     fn offset(&self) -> usize {
         self.ypos as usize * DISPLAY_COL_COUNT as usize + self.xpos as usize
+    }
+
+    pub fn display_mode(&mut self, mode: DisplayMode) {
+        self.backend.command(Instruction::FunctionSet {
+            power_down: false,
+            addressing: Addressing::Horizontal,
+            instruction_set: InstructionSet::Basic,
+        });
+        self.backend.command(Instruction::DisplayMode(mode));
     }
 }
 
