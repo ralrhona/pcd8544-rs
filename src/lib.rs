@@ -50,6 +50,7 @@ pub struct Pcd8544Driver<B: Pcd8544Backend> {
     buffer: DisplayBuffer,
     xpos: u8,
     ypos: u8,
+    rotate_180: bool,
 }
 
 pub trait Pcd8544Backend {
@@ -64,7 +65,14 @@ impl<B: Pcd8544Backend> Pcd8544Driver<B> {
             buffer: DisplayBuffer::default(),
             xpos: 0,
             ypos: 0,
+            rotate_180: false,
         }
+    }
+
+    /// Rotates the display 180 degrees, also calls `clear()`.
+    pub fn set_rotated(&mut self, flip: bool) {
+        self.rotate_180 = flip;
+        self.clear();
     }
 
     pub fn init(&mut self) {
@@ -102,7 +110,7 @@ impl<B: Pcd8544Backend> Pcd8544Driver<B> {
 
         // Write the 5 glyph bytes
         for b in glyph {
-            self.backend.data(&[*b]);
+            self.send(*b);
             self.buffer.data[self.offset()] = *b;
             self.inc_cursor();
         }
@@ -126,7 +134,14 @@ impl<B: Pcd8544Backend> Pcd8544Driver<B> {
         self.backend
             .command(consts::FUNCTION_SET + consts::FUNCTION_SET_V_ADDRESSING);
         self.reset_cursor();
-        self.backend.data(buffer);
+        if self.rotate_180 {
+            // send the whole buffer backwards
+            for b in buffer.iter().rev() {
+                self.send(*b);
+            }
+        } else {
+            self.backend.data(buffer);
+        }
         self.backend
             .command(consts::FUNCTION_SET + consts::FUNCTION_SET_H_ADDRESSING);
         for i in 0..DISPLAY_BYTES {
@@ -140,8 +155,13 @@ impl<B: Pcd8544Backend> Pcd8544Driver<B> {
             return;
         }
 
-        self.backend.command(consts::X_ADDR as u8 + x);
-        self.backend.command(consts::Y_ADDR as u8 + y);
+        let (col, row) = if self.rotate_180 {
+            (DISPLAY_COL_COUNT - 1 - x, DISPLAY_ROW_COUNT - 1 - y)
+        } else {
+            (x, y)
+        };
+        self.backend.command(consts::X_ADDR + col);
+        self.backend.command(consts::Y_ADDR + row);
         self.xpos = x;
         self.ypos = y;
     }
@@ -172,8 +192,12 @@ impl<B: Pcd8544Backend> Pcd8544Driver<B> {
 
         // Send the new buffer to the controller, since the last row was cleared,
         // we only need to send the first 5 lines
-        self.backend
-            .data(&self.buffer.data[0..DISPLAY_COL_COUNT as usize * 5]);
+        for row in 0..DISPLAY_ROW_COUNT - 1 {
+            for x in 0..DISPLAY_COL_COUNT as usize {
+                self.set_cursor(x as u8, row);
+                self.send(self.buffer.data[row as usize * DISPLAY_COL_COUNT as usize + x]);
+            }
+        }
 
         // restore cursor positions, only ypos is decremented (unless it was at
         // the first row = 0)
@@ -202,6 +226,11 @@ impl<B: Pcd8544Backend> Pcd8544Driver<B> {
             self.scroll();
         }
         self.set_cursor(0, (self.ypos + 1) % DISPLAY_ROW_COUNT);
+    }
+
+    fn send(&mut self, b: u8) {
+        let b = if self.rotate_180 { b.reverse_bits() } else { b };
+        self.backend.data(&[b]);
     }
 
     fn reset_cursor(&mut self) {
