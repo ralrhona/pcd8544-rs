@@ -2,7 +2,9 @@
 #![deny(warnings)]
 #![no_std]
 
+#[cfg(feature = "builtin-font")]
 mod chars;
+
 mod pcd8544_gpio;
 mod pcd8544_spi;
 
@@ -36,6 +38,26 @@ impl DisplayBuffer {
         Self {
             data: [0; DISPLAY_BYTES],
         }
+    }
+
+    #[inline(always)]
+    pub const fn offset_for(&self, row: u8, col: u8) -> usize {
+        row as usize * DISPLAY_COL_COUNT as usize + col as usize
+    }
+
+    #[inline(always)]
+    pub const fn glyph_at(&mut self, row: u8, col: u8) -> Option<&mut [u8; 5]> {
+        let offset = self.offset_for(row, col);
+
+        let Some((_left, right)) = self.data.split_at_mut_checked(offset) else {
+            return None;
+        };
+
+        let Some((left, _right)) = right.split_first_chunk_mut() else {
+            return None;
+        };
+
+        Some(left)
     }
 }
 
@@ -109,28 +131,50 @@ impl<B: Pcd8544Backend> Pcd8544Driver<B> {
         self.clear();
     }
 
+    #[cfg(feature = "builtin-font")]
     pub fn print(&mut self, s: &str) {
-        for byte in s.bytes() {
+        for byte in s.chars() {
             match byte {
-                0x20..=0x7e => self.print_char(byte),
-                b'\n' => self.new_line(),
-                _ => self.print_char(b'?'),
+                ' '..='~' => self.print_char(byte),
+                '\n' => self.new_line(),
+                _ => self.print_char('?'),
             }
         }
     }
 
-    pub fn print_char(&mut self, c: u8) {
-        let glyph = &chars::CHAR_AS_PIXEL_ARRAY[c as usize - 0x20];
+    #[cfg(feature = "builtin-font")]
+    pub fn print_char(&mut self, c: char) {
+        let index = (c as usize).saturating_sub(b' ' as usize);
+        let Some(glyph) = chars::CHAR_AS_PIXEL_ARRAY.get(index) else {
+            return;
+        };
 
         // Write the 5 glyph bytes
+        self.send_iter(*glyph);
         for b in glyph {
-            self.send(*b);
             self.buffer.data[self.offset()] = *b;
             self.inc_cursor();
         }
 
         // Write the space byte
-        self.backend.data(&[0x00]);
+        self.send(0x00);
+        self.buffer.data[self.offset()] = 0x00;
+        self.inc_cursor();
+    }
+
+    pub fn print_glyph(&mut self, arr: [u8; 5]) {
+        // Write the 5 glyph bytes
+        let Some(glyph) = self.buffer.glyph_at(self.ypos, self.xpos) else {
+            panic!()
+            // return;
+        };
+        glyph.copy_from_slice(&arr);
+        self.send_iter(arr);
+        for _ in arr {
+            self.inc_cursor();
+        }
+
+        self.send(0x00);
         self.buffer.data[self.offset()] = 0x00;
         self.inc_cursor();
     }
@@ -152,9 +196,7 @@ impl<B: Pcd8544Backend> Pcd8544Driver<B> {
         self.reset_cursor();
         if self.rotate_180 {
             // send the whole buffer backwards
-            for b in buffer.iter().rev() {
-                self.send(*b);
-            }
+            self.send_iter(buffer.iter().rev().copied());
         } else {
             self.backend.data(buffer);
         }
@@ -182,6 +224,32 @@ impl<B: Pcd8544Backend> Pcd8544Driver<B> {
         self.backend.command(Instruction::CursorY(row));
         self.xpos = x;
         self.ypos = y;
+    }
+
+    #[cfg(feature = "builtin-font")]
+    pub fn header(&mut self, row: u8, s: &str) {
+        if row >= DISPLAY_ROW_COUNT {
+            return;
+        }
+
+        let width = DISPLAY_COL_COUNT as usize;
+        let text = &s.as_bytes()[..s.len().min(width / 6)];
+        let start = (width + 1 - text.len() * 6) / 2;
+
+        for x in 0..width {
+            let mut b = 0u8;
+            if x >= start && (x - start) % 6 < 5 {
+                if let Some(&c) = text.get((x - start) / 6) {
+                    let c = if (0x20..=0x7e).contains(&c) { c } else { b'?' };
+                    b = chars::CHAR_AS_PIXEL_ARRAY[c as usize - 0x20][(x - start) % 6];
+                }
+            }
+            self.set_cursor(x as u8, row);
+            self.send(!b);
+            self.buffer.data[self.offset()] = !b;
+        }
+
+        self.set_cursor(0, (row + 1) % DISPLAY_ROW_COUNT);
     }
 
     #[cfg(feature = "scroll")]
@@ -236,6 +304,7 @@ impl<B: Pcd8544Backend> Pcd8544Driver<B> {
         self.set_cursor(self.xpos, self.ypos);
     }
 
+    #[cfg(feature = "builtin-font")]
     fn new_line(&mut self) {
         if self.ypos + 1 == DISPLAY_ROW_COUNT {
             #[cfg(feature = "scroll")]
@@ -245,8 +314,21 @@ impl<B: Pcd8544Backend> Pcd8544Driver<B> {
     }
 
     fn send(&mut self, b: u8) {
-        let b = if self.rotate_180 { b.reverse_bits() } else { b };
-        self.backend.data(&[b]);
+        let op = if self.rotate_180 {
+            u8::reverse_bits
+        } else {
+            core::convert::identity
+        };
+        self.backend.data(&[op(b)]);
+    }
+
+    fn send_iter(&mut self, b: impl IntoIterator<Item = u8>) {
+        let op = if self.rotate_180 {
+            u8::reverse_bits
+        } else {
+            core::convert::identity
+        };
+        self.backend.data_iter(b.into_iter().map(op));
     }
 
     fn reset_cursor(&mut self) {
