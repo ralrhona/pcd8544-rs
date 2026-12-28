@@ -2,7 +2,7 @@ use embedded_hal::delay::DelayNs;
 use embedded_hal::digital::OutputPin;
 use embedded_hal::spi::SpiBus;
 
-use crate::{Instruction, Pcd8544Backend};
+use crate::{Instruction, Pcd8544Backend, DISPLAY_BYTES};
 
 pub struct Pcd8544Spi<SPI, DC, CS, D> {
     spi: SPI,
@@ -49,6 +49,19 @@ where
         _ = self.cs.set_low();
         self.delay.delay_ns(100);
         _ = self.spi.write(data);
+        _ = self.cs.set_high();
+    }
+
+    fn data_iter<I>(&mut self, iter: I)
+    where
+        I: IntoIterator<Item = u8>,
+    {
+        _ = self.dc.set_high();
+        _ = self.cs.set_low();
+        self.delay.delay_ns(100);
+        for byte in iter.into_iter().take(DISPLAY_BYTES) {
+            _ = self.spi.write(&[byte]);
+        }
         _ = self.cs.set_high();
     }
 }

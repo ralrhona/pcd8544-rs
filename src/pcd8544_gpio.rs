@@ -1,7 +1,7 @@
 use embedded_hal::delay::DelayNs;
 use embedded_hal::digital::OutputPin;
 
-use crate::{Instruction, Pcd8544Backend};
+use crate::{Instruction, Pcd8544Backend, DISPLAY_BYTES};
 
 pub struct Pcd8544Gpio<CLK, DIN, DC, CS, D> {
     clk: CLK,
@@ -80,6 +80,19 @@ where
         self.delay.delay_ns(100);
         for byte in data {
             self.send(*byte);
+        }
+        _ = self.cs.set_high();
+    }
+
+    fn data_iter<I>(&mut self, iter: I)
+    where
+        I: IntoIterator<Item = u8>,
+    {
+        _ = self.dc.set_high();
+        _ = self.cs.set_low();
+        self.delay.delay_ns(100);
+        for byte in iter.into_iter().take(DISPLAY_BYTES) {
+            self.send(byte);
         }
         _ = self.cs.set_high();
     }

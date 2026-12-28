@@ -9,9 +9,9 @@ mod pcd8544_spi;
 pub use pcd8544_gpio::Pcd8544Gpio;
 pub use pcd8544_spi::Pcd8544Spi;
 
-const DISPLAY_ROW_COUNT: u8 = 6;
-const DISPLAY_COL_COUNT: u8 = 84;
-const DISPLAY_BYTES: usize = 504;
+pub const DISPLAY_ROW_COUNT: u8 = 6;
+pub const DISPLAY_COL_COUNT: u8 = 84;
+pub(crate) const DISPLAY_BYTES: usize = 504;
 
 mod consts {
     pub(crate) const X_ADDR: u8 = 0x80;
@@ -56,10 +56,13 @@ pub struct Pcd8544Driver<B: Pcd8544Backend> {
 pub trait Pcd8544Backend {
     fn command(&mut self, command: Instruction);
     fn data(&mut self, data: &[u8]);
+    fn data_iter<I>(&mut self, data: I)
+    where
+        I: IntoIterator<Item = u8>;
 }
 
 impl<B: Pcd8544Backend> Pcd8544Driver<B> {
-    pub fn new(backend: B) -> Self {
+    pub fn from_backend(backend: B) -> Self {
         Self {
             backend,
             buffer: DisplayBuffer::default(),
@@ -67,6 +70,12 @@ impl<B: Pcd8544Backend> Pcd8544Driver<B> {
             ypos: 0,
             rotate_180: false,
         }
+    }
+
+    pub fn from_backend_and_init(backend: B) -> Self {
+        let mut out = Self::from_backend(backend);
+        out.init();
+        out
     }
 
     /// Rotates the display 180 degrees, also calls `clear()`.
@@ -181,9 +190,7 @@ impl<B: Pcd8544Backend> Pcd8544Driver<B> {
 
         // we want to reset the screen without resetting the buffer
         self.reset_cursor();
-        for _ in self.buffer.data {
-            self.backend.data(&[0]);
-        }
+        self.backend.data_iter(core::iter::repeat(0));
         self.reset_cursor();
 
         // Create the modified buffer
