@@ -8,6 +8,7 @@ mod chars;
 mod pcd8544_gpio;
 mod pcd8544_spi;
 
+use embedded_hal::{delay::DelayNs, digital::OutputPin};
 pub use pcd8544_gpio::Pcd8544Gpio;
 pub use pcd8544_spi::Pcd8544Spi;
 
@@ -130,6 +131,13 @@ impl<B: Pcd8544Backend> Pcd8544Driver<B> {
             .command(Instruction::DisplayMode(DisplayMode::Normal));
 
         self.clear();
+    }
+
+    pub fn reset<R: OutputPin, D: DelayNs>(&mut self, rst: &mut R, delay: &mut D) {
+        _ = rst.set_low();
+        delay.delay_ns(100);
+        _ = rst.set_high();
+        self.init();
     }
 
     #[cfg(feature = "builtin-font")]
