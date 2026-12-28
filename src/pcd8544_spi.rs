@@ -2,7 +2,7 @@ use embedded_hal::delay::DelayNs;
 use embedded_hal::digital::OutputPin;
 use embedded_hal::spi::SpiBus;
 
-use crate::Pcd8544Backend;
+use crate::{Instruction, Pcd8544Backend};
 
 pub struct Pcd8544Spi<SPI, DC, CS> {
     spi: SPI,
@@ -39,10 +39,10 @@ where
     DC: OutputPin,
     CS: OutputPin,
 {
-    fn command(&mut self, cmd: u8) {
+    fn command(&mut self, cmd: Instruction) {
         let _ = self.dc.set_low();
         let _ = self.cs.set_low();
-        let _ = self.spi.write(&[cmd]);
+        let _ = self.spi.write(&[cmd.into_byte()]);
         let _ = self.cs.set_high();
     }
 

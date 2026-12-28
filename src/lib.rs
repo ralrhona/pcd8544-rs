@@ -17,14 +17,14 @@ mod consts {
     pub(crate) const X_ADDR: u8 = 0x80;
     pub(crate) const Y_ADDR: u8 = 0x40;
     pub(crate) const FUNCTION_SET: u8 = 0x20;
-    pub(crate) const FUNCTION_SET_H_ADDRESSING: u8 = 0b00;
-    pub(crate) const FUNCTION_SET_V_ADDRESSING: u8 = 0b10;
-    pub(crate) const EXTENDED_INSTRUCTION_SET: u8 = 0x01;
+    // pub(crate) const FUNCTION_SET_H_ADDRESSING: u8 = 0b00;
+    // pub(crate) const FUNCTION_SET_V_ADDRESSING: u8 = 0b10;
+    // pub(crate) const EXTENDED_INSTRUCTION_SET: u8 = 0x01;
     pub(crate) const VOP: u8 = 0x80;
     pub(crate) const TEMP_COEFF: u8 = 0b100;
     pub(crate) const BIAS: u8 = 0x10;
     pub(crate) const DISPLAY_CONTROL: u8 = 0x08;
-    pub(crate) const DISPLAY_CONF_NORMAL: u8 = 0b100;
+    // pub(crate) const DISPLAY_CONF_NORMAL: u8 = 0b100;
 }
 
 struct DisplayBuffer {
@@ -54,7 +54,7 @@ pub struct Pcd8544Driver<B: Pcd8544Backend> {
 }
 
 pub trait Pcd8544Backend {
-    fn command(&mut self, command: u8);
+    fn command(&mut self, command: Instruction);
     fn data(&mut self, data: &[u8]);
 }
 
@@ -77,20 +77,25 @@ impl<B: Pcd8544Backend> Pcd8544Driver<B> {
 
     pub fn init(&mut self) {
         // chip active (PD=0); horizontal addressing mode (V = 0); use extended instruction set (H = 1)
-        self.backend
-            .command(consts::FUNCTION_SET + consts::EXTENDED_INSTRUCTION_SET);
+        self.backend.command(Instruction::function_set(
+            Addressing::Horizontal,
+            InstructionSet::Extended,
+        ));
         // try 0xB1 (for 3.3V red SparkFun), 0xB8 (for 3.3V blue SparkFun), 0xBF if your display is too dark, or 0x80 to 0xFF if experimenting
-        self.backend.command(consts::VOP + 0b00111000);
+        self.backend.command(Instruction::Vop(0b00111000));
         // temp coefficient (0)
-        self.backend.command(consts::TEMP_COEFF);
+        self.backend.command(Instruction::Tcx(TempCoefficient::_0));
         // LCD bias mode 1:48
-        self.backend.command(consts::BIAS + 0b011);
+        self.backend.command(Instruction::Bias(Bias::_4));
 
         // we must send 0x20 before modifying the display control mode
-        self.backend.command(consts::FUNCTION_SET);
+        self.backend.command(Instruction::function_set(
+            Addressing::Horizontal,
+            InstructionSet::Basic,
+        ));
         // set display control to normal mode (pixels are on when data is 1), inverse mode=0x0D
         self.backend
-            .command(consts::DISPLAY_CONTROL + consts::DISPLAY_CONF_NORMAL);
+            .command(Instruction::DisplayMode(DisplayMode::Normal));
 
         self.clear();
     }
@@ -131,8 +136,10 @@ impl<B: Pcd8544Backend> Pcd8544Driver<B> {
     }
 
     pub fn draw_buffer(&mut self, buffer: &[u8; DISPLAY_BYTES]) {
-        self.backend
-            .command(consts::FUNCTION_SET + consts::FUNCTION_SET_V_ADDRESSING);
+        self.backend.command(Instruction::function_set(
+            Addressing::Vertical,
+            InstructionSet::Basic,
+        ));
         self.reset_cursor();
         if self.rotate_180 {
             // send the whole buffer backwards
@@ -142,8 +149,10 @@ impl<B: Pcd8544Backend> Pcd8544Driver<B> {
         } else {
             self.backend.data(buffer);
         }
-        self.backend
-            .command(consts::FUNCTION_SET + consts::FUNCTION_SET_H_ADDRESSING);
+        self.backend.command(Instruction::function_set(
+            Addressing::Horizontal,
+            InstructionSet::Basic,
+        ));
         for i in 0..DISPLAY_BYTES {
             self.buffer.data[i] = buffer[i];
         }
@@ -160,8 +169,8 @@ impl<B: Pcd8544Backend> Pcd8544Driver<B> {
         } else {
             (x, y)
         };
-        self.backend.command(consts::X_ADDR + col);
-        self.backend.command(consts::Y_ADDR + row);
+        self.backend.command(Instruction::CursorX(col));
+        self.backend.command(Instruction::CursorY(row));
         self.xpos = x;
         self.ypos = y;
     }
@@ -240,5 +249,189 @@ impl<B: Pcd8544Backend> Pcd8544Driver<B> {
     #[inline(always)]
     fn offset(&self) -> usize {
         self.ypos as usize * DISPLAY_COL_COUNT as usize + self.xpos as usize
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Instruction {
+    FunctionSet {
+        /// Before entering Power-down mode, the RAM needs to
+        /// be filled with ‘0’s to ensure the specified current
+        /// consumption.
+        power_down: bool,
+        addressing: Addressing,
+        instruction_set: InstructionSet,
+    },
+
+    Tcx(TempCoefficient),
+
+    // Addressing(Addressing),
+    DisplayMode(DisplayMode),
+
+    CursorY(u8),
+
+    CursorX(u8),
+
+    Bias(Bias),
+
+    Vop(u8),
+
+    Nop,
+}
+
+impl Instruction {
+    pub const fn function_set(addressing: Addressing, instruction_set: InstructionSet) -> Self {
+        Self::FunctionSet {
+            power_down: false,
+            addressing,
+            instruction_set,
+        }
+    }
+
+    pub const fn requires_extended(self) -> bool {
+        match self {
+            Self::Tcx(_) | Self::Bias(_) | Self::Vop(_) => true,
+            _ => false,
+        }
+    }
+
+    pub const fn into_byte(self) -> u8 {
+        match self {
+            Instruction::FunctionSet {
+                power_down,
+                addressing,
+                instruction_set,
+            } => {
+                let ext = matches!(instruction_set, InstructionSet::Extended) as u8;
+                let vert_addr = (matches!(addressing, Addressing::Vertical) as u8) << 1;
+                let pd = (power_down as u8) << 2;
+
+                consts::FUNCTION_SET | pd | vert_addr | ext
+            }
+            Instruction::Tcx(temp_coefficient) => temp_coefficient.into_byte(),
+            Instruction::DisplayMode(display_mode) => display_mode.into_byte(),
+            Instruction::CursorY(y) => consts::Y_ADDR | y,
+            Instruction::CursorX(x) => consts::X_ADDR | x,
+            Instruction::Bias(bias) => bias.into_byte(),
+            Instruction::Vop(vop) => consts::VOP | vop,
+            Instruction::Nop => 0,
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub enum Addressing {
+    #[default]
+    Horizontal,
+    Vertical,
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub enum InstructionSet {
+    #[default]
+    Basic,
+    Extended,
+}
+
+// impl From<Addressing> for Instruction {
+//     fn from(value: Addressing) -> Self {
+//         Instruction::FunctionSet {
+//             power_down: false,
+//             addressing: value,
+//             extended_instruction_set: false,
+//         }
+//     }
+// }
+
+#[derive(Debug, Clone, Copy)]
+pub enum DisplayMode {
+    Blank = 0b00,
+    Normal = 0b10,
+    AllSegmentsOn = 0b01,
+    Invert = 0b11,
+}
+
+impl DisplayMode {
+    pub const fn into_byte(self) -> u8 {
+        let as_u8 = self as u8;
+        let d = (as_u8 & 0b10) << 1;
+        let e = as_u8 & 0b01;
+
+        consts::DISPLAY_CONTROL | d | e
+    }
+}
+
+impl From<DisplayMode> for Instruction {
+    fn from(value: DisplayMode) -> Self {
+        Instruction::DisplayMode(value)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum TempCoefficient {
+    _0 = 0b00,
+    _1 = 0b01,
+    _2 = 0b10,
+    _3 = 0b11,
+}
+
+impl TempCoefficient {
+    pub const fn into_byte(self) -> u8 {
+        consts::TEMP_COEFF | self as u8
+    }
+}
+
+impl From<TempCoefficient> for Instruction {
+    fn from(value: TempCoefficient) -> Self {
+        Instruction::Tcx(value)
+    }
+}
+
+/// | BS2 | BS1 | BS0 | n | Recommended Mux Rate |
+/// |-----|-----|-----|---|----------------------|
+/// | 0   | 0   | 0   | 7 | 1 : 100              |
+/// | 0   | 0   | 1   | 6 | 1 : 80               |
+/// | 0   | 1   | 0   | 5 | 1 : 65/1 : 65        |
+/// | 0   | 1   | 1   | 4 | 1 : 48               |
+/// | 1   | 0   | 0   | 3 | 1 : 40/1 : 34        |
+/// | 1   | 0   | 1   | 2 | 1 : 24               |
+/// | 1   | 1   | 0   | 1 | 1 : 18/1 : 16        |
+/// | 1   | 1   | 1   | 0 | 1 : 10/1 : 9/1 : 8   |
+#[derive(Debug, Clone, Copy)]
+pub enum Bias {
+    /// Rec. Mux Rate: `1 : 100`
+    _7 = 0b000,
+
+    /// Rec. Mux Rate: `1 : 80`
+    _6 = 0b001,
+
+    /// Rec. Mux Rate: `1 : 65/1 : 65`
+    _5 = 0b010,
+
+    /// Rec. Mux Rate: `1 : 48`
+    _4 = 0b011,
+
+    /// Rec. Mux Rate: `1 : 40/1 : 34`
+    _3 = 0b100,
+
+    /// Rec. Mux Rate: `1 : 24`
+    _2 = 0b101,
+
+    /// Rec. Mux Rate: `1 : 18/1 : 16`
+    _1 = 0b110,
+
+    /// Rec. Mux Rate: `1 : 10/1 : 9/1 : 8`
+    _0 = 0b111,
+}
+
+impl Bias {
+    pub const fn into_byte(self) -> u8 {
+        consts::BIAS | self as u8
+    }
+}
+
+impl From<Bias> for Instruction {
+    fn from(value: Bias) -> Self {
+        Instruction::Bias(value)
     }
 }
