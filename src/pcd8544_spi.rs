@@ -4,52 +4,53 @@ use embedded_hal::spi::SpiBus;
 
 use crate::{Instruction, Pcd8544Backend, DISPLAY_BYTES};
 
-pub struct Pcd8544Spi<SPI, DC, CS, D> {
+pub struct Pcd8544Spi<SPI, DC, CS> {
     spi: SPI,
     dc: DC,
     cs: CS,
-    delay: D,
 }
 
-impl<SPI, DC, CS, D> Pcd8544Spi<SPI, DC, CS, D>
+impl<SPI, DC, CS> Pcd8544Spi<SPI, DC, CS>
 where
     SPI: SpiBus,
     DC: OutputPin,
     CS: OutputPin,
-    D: DelayNs,
 {
-    pub fn new<T: OutputPin>(spi: SPI, dc: DC, cs: CS, rst: Option<&mut T>, mut delay: D) -> Self {
+    pub fn new<T: OutputPin, R: DelayNs>(
+        spi: SPI,
+        dc: DC,
+        cs: CS,
+        rst: Option<&mut T>,
+        delay: &mut R,
+    ) -> Pcd8544Spi<SPI, DC, CS> {
         if let Some(r) = rst {
             let _ = r.set_low();
-            delay.delay_ns(100);
+            delay.delay_ns(1);
             let _ = r.set_high();
         }
 
-        Self { spi, dc, cs, delay }
+        Pcd8544Spi { spi, dc, cs }
     }
 }
 
-impl<SPI, DC, CS, D> Pcd8544Backend for Pcd8544Spi<SPI, DC, CS, D>
+impl<SPI, DC, CS> Pcd8544Backend for Pcd8544Spi<SPI, DC, CS>
 where
     SPI: SpiBus,
     DC: OutputPin,
     CS: OutputPin,
-    D: DelayNs,
 {
     fn command(&mut self, cmd: Instruction) {
-        _ = self.dc.set_low();
-        _ = self.cs.set_low();
-        self.delay.delay_ns(100);
-        _ = self.spi.write(&[cmd.into_byte()]);
-        _ = self.cs.set_high();
+        let _ = self.dc.set_low();
+        let _ = self.cs.set_low();
+        let _ = self.spi.write(&[cmd.into_byte()]);
+        let _ = self.cs.set_high();
     }
 
     fn data(&mut self, data: &[u8]) {
-        _ = self.dc.set_high();
-        _ = self.cs.set_low();
-        self.delay.delay_ns(100);
-        _ = self.spi.write(data);
-        _ = self.cs.set_high();
+        let _ = self.dc.set_high();
+        let _ = self.cs.set_low();
+        let _ = self.spi.write(data);
+        let _ = self.cs.set_high();
     }
 
     fn data_iter<I>(&mut self, iter: I)
