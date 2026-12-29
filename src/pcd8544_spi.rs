@@ -24,9 +24,10 @@ where
         delay: &mut R,
     ) -> Pcd8544Spi<SPI, DC, CS> {
         if let Some(r) = rst {
-            let _ = r.set_low();
-            delay.delay_ns(1);
-            let _ = r.set_high();
+            _ = r.set_low();
+            delay.delay_ms(2);
+            _ = r.set_high();
+            delay.delay_ms(2);
         }
 
         Pcd8544Spi { spi, dc, cs }
@@ -40,17 +41,17 @@ where
     CS: OutputPin,
 {
     fn command(&mut self, cmd: Instruction) {
-        let _ = self.dc.set_low();
-        let _ = self.cs.set_low();
-        let _ = self.spi.write(&[cmd.into_byte()]);
-        let _ = self.cs.set_high();
+        _ = self.dc.set_low();
+        _ = self.cs.set_low();
+        _ = self.spi.write(&[cmd.into_byte()]);
+        _ = self.cs.set_high();
     }
 
     fn data(&mut self, data: &[u8]) {
-        let _ = self.dc.set_high();
-        let _ = self.cs.set_low();
-        let _ = self.spi.write(data);
-        let _ = self.cs.set_high();
+        _ = self.dc.set_high();
+        _ = self.cs.set_low();
+        _ = self.spi.write(data);
+        _ = self.cs.set_high();
     }
 
     fn data_iter<I>(&mut self, iter: I)
@@ -59,7 +60,6 @@ where
     {
         _ = self.dc.set_high();
         _ = self.cs.set_low();
-        self.delay.delay_ns(100);
         for byte in iter.into_iter().take(DISPLAY_BYTES) {
             _ = self.spi.write(&[byte]);
         }
