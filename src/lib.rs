@@ -108,7 +108,8 @@ impl<B: Pcd8544Backend> Pcd8544Driver<B> {
     }
 
     pub fn init(&mut self) {
-        self.backend.command(Instruction::Nop);
+        // self.backend.command(Instruction::Nop);
+
         // chip active (PD=0); horizontal addressing mode (V = 0); use extended instruction set (H = 1)
         self.backend.command(Instruction::function_set(
             Addressing::Horizontal,
@@ -158,24 +159,13 @@ impl<B: Pcd8544Backend> Pcd8544Driver<B> {
             return;
         };
 
-        // Write the 5 glyph bytes
-        self.send_iter(*glyph);
-        for b in glyph {
-            self.buffer.data[self.offset()] = *b;
-            self.inc_cursor();
-        }
-
-        // Write the space byte
-        self.send(0x00);
-        self.buffer.data[self.offset()] = 0x00;
-        self.inc_cursor();
+        self.print_glyph(*glyph);
     }
 
     pub fn print_glyph(&mut self, arr: [u8; 5]) {
         // Write the 5 glyph bytes
         let Some(glyph) = self.buffer.glyph_at(self.ypos, self.xpos) else {
-            panic!()
-            // return;
+            return;
         };
         glyph.copy_from_slice(&arr);
         self.send_iter(arr);
