@@ -60,7 +60,7 @@ where
     fn command(&mut self, cmd: Instruction) {
         _ = self.dc.set_low();
         _ = self.cs.set_low();
-        self.send(cmd.into_byte());
+        self.send(cmd.into_control_byte());
         _ = self.cs.set_high();
     }
 

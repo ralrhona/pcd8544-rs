@@ -43,7 +43,7 @@ where
     fn command(&mut self, cmd: Instruction) {
         _ = self.dc.set_low();
         _ = self.cs.set_low();
-        _ = self.spi.write(&[cmd.into_byte()]);
+        _ = self.spi.write(&[cmd.into_control_byte()]);
         _ = self.cs.set_high();
     }
 

@@ -392,7 +392,16 @@ impl Instruction {
         }
     }
 
-    pub const fn into_byte(self) -> u8 {
+    pub const fn into_control_byte(self) -> u8 {
+        #[inline(always)]
+        const fn min(a: u8, b: u8) -> u8 {
+            if a <= b {
+                a
+            } else {
+                b
+            }
+        }
+
         match self {
             Instruction::FunctionSet {
                 power_down,
@@ -405,12 +414,21 @@ impl Instruction {
 
                 consts::FUNCTION_SET | pd | vert_addr | ext
             }
-            Instruction::Tcx(temp_coefficient) => temp_coefficient.into_byte(),
-            Instruction::DisplayMode(display_mode) => display_mode.into_byte(),
-            Instruction::CursorY(y) => consts::Y_ADDR | y,
-            Instruction::CursorX(x) => consts::X_ADDR | x,
-            Instruction::Bias(bias) => bias.into_byte(),
-            Instruction::Vop(vop) => consts::VOP | vop,
+            Instruction::Tcx(temp_coefficient) => temp_coefficient.into_control_byte(),
+            Instruction::DisplayMode(display_mode) => display_mode.into_control_byte(),
+            Instruction::CursorY(y) => {
+                let y = min(y, DISPLAY_ROW_COUNT - 1);
+                consts::Y_ADDR | y
+            }
+            Instruction::CursorX(x) => {
+                let x = min(x, DISPLAY_COL_COUNT - 1);
+                consts::X_ADDR | x
+            }
+            Instruction::Bias(bias) => bias.into_control_byte(),
+            Instruction::Vop(vop) => {
+                let vop = min(vop, 0x7F);
+                consts::VOP | vop
+            }
             Instruction::Nop => 0,
         }
     }
@@ -449,7 +467,7 @@ pub enum DisplayMode {
 }
 
 impl DisplayMode {
-    pub const fn into_byte(self) -> u8 {
+    pub const fn into_control_byte(self) -> u8 {
         let as_u8 = self as u8;
         let d = (as_u8 & 0b10) << 1;
         let e = as_u8 & 0b01;
@@ -473,7 +491,7 @@ pub enum TempCoefficient {
 }
 
 impl TempCoefficient {
-    pub const fn into_byte(self) -> u8 {
+    pub const fn into_control_byte(self) -> u8 {
         consts::TEMP_COEFF | self as u8
     }
 }
@@ -522,7 +540,7 @@ pub enum Bias {
 }
 
 impl Bias {
-    pub const fn into_byte(self) -> u8 {
+    pub const fn into_control_byte(self) -> u8 {
         consts::BIAS | self as u8
     }
 }
